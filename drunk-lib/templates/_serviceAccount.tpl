@@ -22,5 +22,19 @@ metadata:
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+automountServiceAccountToken: {{ include "drunk-lib.automountServiceAccountToken" . }}
 {{- end }}
+{{- end }}
+
+{{/* Keep the ServiceAccount and every pod consistent; missing/null means off. */}}
+{{- define "drunk-lib.automountServiceAccountToken" -}}
+{{- $sa := .Values.serviceAccount | default dict -}}
+{{- if and (hasKey $sa "automountToken") (not (kindIs "invalid" $sa.automountToken)) -}}
+{{- if not (kindIs "bool" $sa.automountToken) -}}
+{{- fail "serviceAccount.automountToken must be a boolean (true or false)" -}}
+{{- end -}}
+{{- $sa.automountToken -}}
+{{- else -}}
+false
+{{- end -}}
 {{- end }}

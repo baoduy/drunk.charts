@@ -159,3 +159,11 @@ secretProvider:
 #   tolerations: [] # disables inherited app tolerations
 #   affinity: {} # disables inherited app nodeAffinity; explicit maps render as written
 # Jobs and CronJobs now inherit node scheduling, never app pod affinity/presets/topology spread.
+
+# ServiceAccount token mounting is off on the account and every pod by default.
+# Library consumers opt into account creation; drunk-app enables it by default.
+# serviceAccount:
+#   enabled: false
+#   name: "" # default: app.name
+#   annotations: {}
+#   automountToken: false # boolean; true requires separately granted RBAC

@@ -57,6 +57,27 @@ Every template in [`templates/`](templates/) is a one-line include of a `drunk-l
 helm dependency update ./drunk-app
 ```
 
+## ServiceAccount security (2.1 breaking default)
+
+Starting with 2.1, `serviceAccount.enabled` defaults to `true`. Each app uses a
+dedicated ServiceAccount named after the app, or `serviceAccount.name` when set.
+Upgrades replace pods using the namespace's default account. An existing unmanaged
+ServiceAccount with the same name must be reconciled before upgrading.
+Set `serviceAccount.enabled: false` to retain the previous account behavior.
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `serviceAccount.enabled` | Create an account and set every pod's `serviceAccountName` | `true` |
+| `serviceAccount.name` | Override the account name; empty uses the app name | `""` |
+| `serviceAccount.automountToken` | Mount the API token on the account and every pod | `false` |
+| `serviceAccount.annotations` | Account annotations, including workload identity | `{}` |
+
+Deployment, StatefulSet, Job and CronJob pods keep token mounting disabled even
+when account creation is disabled. Set `serviceAccount.automountToken: true` only
+when the app needs API access. These charts create no Role, ClusterRole,
+RoleBinding or ClusterRoleBinding; grant the required permissions separately.
+Disabling mounting does not revoke RBAC or remove explicitly supplied credentials.
+
 ## Gateway API (Gateway + HTTPRoute)
 
 | Parameter | Description | Default |

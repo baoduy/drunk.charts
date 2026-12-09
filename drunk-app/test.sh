@@ -6,3 +6,4 @@ set -euo pipefail
 
 helm unittest -f 'tests/*.yaml' ./
 bash tests/rollout_check.sh
+bash tests/serviceAccount_check.sh
