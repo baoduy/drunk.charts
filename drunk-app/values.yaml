@@ -148,7 +148,9 @@ volumes:
     emptyDir: true
 
 serviceAccount:
-  enabled: false
+  enabled: true
+  name: ""
+  automountToken: false
   annotations: {}
 
 podSecurityContext:

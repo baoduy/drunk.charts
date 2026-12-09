@@ -283,7 +283,7 @@ MIT — see [LICENSE](LICENSE).
 | `drunk-lib.deployment` | `deployment.enabled: true`, `global.image`, `global.tag` | `liveness`, `readiness`, `startup` (string or probe map); `lifecycle`, `preStopSleepSeconds`, `terminationGracePeriodSeconds`, `minReadySeconds`, `progressDeadlineSeconds`, `revisionHistoryLimit`, `strategy`; `autoscaling.omitReplicas`; shared scheduling keys below; existing `deployment.*` keys |
 | `drunk-lib.statefulset` | `statefulset.enabled: true`, `global.image`, `global.tag` | `liveness`, `readiness`, `startup` (string or probe map); `lifecycle`, `preStopSleepSeconds`, `terminationGracePeriodSeconds`, `minReadySeconds`; shared scheduling keys below; existing `statefulset.*` keys |
 | `drunk-lib.pdb` | `podDisruptionBudget.enabled: true`, an enabled Deployment or StatefulSet, exactly one of `minAvailable` / `maxUnavailable` | `unhealthyPodEvictionPolicy` (default `AlwaysAllow`) |
-| `drunk-lib.serviceAccount` | `serviceAccount.enabled: true` | `serviceAccount.name` |
+| `drunk-lib.serviceAccount` | `serviceAccount.enabled: true` | `serviceAccount.name`, `serviceAccount.annotations`, `serviceAccount.automountToken` (bool, default false) |
 | `drunk-lib.gateway` | `gateway.enabled: true` | all `gateway.*` keys |
 | `drunk-lib.httpRoute` | `httpRoute.enabled: true` | all `httpRoute.*` keys |
 | `drunk-lib.networkPolicies` | `networkPolicies` array | `networkPolicy` (legacy single-policy) |
@@ -291,6 +291,21 @@ MIT — see [LICENSE](LICENSE).
 | `drunk-lib.secretProvider` | `secretProvider.enabled: true` | all `secretProvider.*` keys |
 | `drunk-lib.imagePullSecret` | `imageCredentials` map | — |
 | `drunk-lib.tls` | `tlsSecrets` map | — |
+
+### ServiceAccount token mounting
+
+`serviceAccount.automountToken` defaults to `false` and accepts only booleans.
+Missing or null values keep token mounting disabled. The ServiceAccount and all
+Deployment, StatefulSet, Job and CronJob pod specs use the same setting, including
+when `serviceAccount.enabled: false` omits the account and pod `serviceAccountName`.
+These templates create no Role, ClusterRole, RoleBinding or ClusterRoleBinding.
+An app enabling token mounting must receive permissions separately.
+
+**2.1 breaking default in drunk-app:** the application chart now sets
+`serviceAccount.enabled: true`, replacing the namespace's default account with a
+dedicated app account. Set it to `false` to retain the previous account behavior;
+resolve any existing unmanaged account with the same name before upgrading.
+Library consumers still choose whether to enable account creation.
 
 ### Optional HPA behavior and metrics
 

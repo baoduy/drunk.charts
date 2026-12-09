@@ -90,8 +90,8 @@ spec:
         {{ $k }}: {{ $v | quote }}
         {{- end }}
     spec:
-      # Security: disable automatic service account token mounting
-      automountServiceAccountToken: false
+      # Security: API token mounting requires explicit opt-in
+      automountServiceAccountToken: {{ include "drunk-lib.automountServiceAccountToken" . }}
       {{- with .Values.deployment.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}

@@ -61,7 +61,7 @@ tests:
               cpu: 100m
               memory: 128Mi
 
-  - it: S5 mounts the default tmp emptyDir volume at /tmp and renders no ServiceAccount
+  - it: S5 mounts the default tmp emptyDir volume at /tmp and renders a dedicated ServiceAccount
     set:
       global:
         image: nginx
@@ -80,5 +80,13 @@ tests:
               emptyDir: {}
         template: deployment.yaml
       - hasDocuments:
-          count: 0
+          count: 1
         template: serviceAccount.yaml
+      - equal:
+          path: automountServiceAccountToken
+          value: false
+        template: serviceAccount.yaml
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: drunk-app
+        template: deployment.yaml

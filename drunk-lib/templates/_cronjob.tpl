@@ -40,8 +40,8 @@ spec:
         {{- . | nindent 8 }}
         {{- end }}
         spec:
-          # Security: disable automatic service account token mounting
-          automountServiceAccountToken: false
+          # Security: API token mounting requires explicit opt-in
+          automountServiceAccountToken: {{ include "drunk-lib.automountServiceAccountToken" $root }}
           {{- with (include "drunk-lib.jobScheduling" (dict "root" $root "job" .)) }}
           {{- . | nindent 10 }}
           {{- end }}

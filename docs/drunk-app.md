@@ -804,8 +804,15 @@ See [library volume sources](../drunk-lib/README.md#environment-sources-and-volu
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `serviceAccount.enabled` | bool | `false` | Create a dedicated ServiceAccount |
+| `serviceAccount.enabled` | bool | `true` | Create a dedicated ServiceAccount and set every pod's `serviceAccountName` |
+| `serviceAccount.name` | string | `""` | Override the account name; empty uses the app name |
+| `serviceAccount.automountToken` | bool | `false` | Set API token mounting on both the account and every pod |
 | `serviceAccount.annotations` | object | `{}` | Annotations (e.g. IRSA, Workload Identity bindings) |
+
+These charts create no Role, ClusterRole, RoleBinding or ClusterRoleBinding; grant required API permissions separately.
+Token mounting stays off with `serviceAccount.enabled: false` unless `serviceAccount.automountToken: true` is set.
+Starting with 2.1, dedicated accounts are enabled by default; set `serviceAccount.enabled: false` to retain the previous account behavior.
+Upgrades replace pods and require reconciling any existing unmanaged account with the same name.
 
 ```yaml
 serviceAccount:
