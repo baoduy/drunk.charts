@@ -4,6 +4,6 @@ dependencies:
   version: 4.15.1
 - name: drunk-app
   repository: oci://ghcr.io/baoduy
-  version: 2.1.0
-digest: sha256:f8e2a8c4cbcbd63a01a97b6ff65fc1eaa0c8d03fe06015fa530b204ef0dae3cd
-generated: '2026-12-09T11:07:38.038411Z'
+  version: 2.2.0
+digest: sha256:a4c237ded160c876747027bda032ca20e9f8c5ca167fe66949e126837122167c
+generated: '2026-12-19T14:41:38.125919Z'

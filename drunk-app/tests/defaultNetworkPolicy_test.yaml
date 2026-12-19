@@ -1,0 +1,291 @@
+suite: Gateway only default NetworkPolicy
+templates:
+- networkPolicy.yaml
+tests:
+- it: policy can be disabled
+  set:
+    defaultNetworkPolicy:
+      enabled: false
+  asserts:
+  - hasDocuments:
+      count: 0
+- it: replacement namespace list excludes the default
+  set:
+    defaultNetworkPolicy:
+      gatewayNamespaces:
+      - traefik
+      - edge
+  asserts:
+  - hasDocuments:
+      count: 1
+  - equal:
+      path: spec.ingress[0].from
+      value:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: traefik
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: edge
+- it: same namespace requires explicit opt in
+  set:
+    defaultNetworkPolicy:
+      allowSameNamespace: true
+  asserts:
+  - equal:
+      path: spec.ingress[0].from
+      value:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: nginx-gateway
+      - podSelector: {}
+- it: strict mode permits only DNS ports by default
+  set:
+    defaultNetworkPolicy:
+      strict: true
+  asserts:
+  - equal:
+      path: spec.policyTypes
+      value:
+      - Ingress
+      - Egress
+  - equal:
+      path: spec.egress
+      value:
+      - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+- it: strict mode appends explicit egress rules
+  set:
+    defaultNetworkPolicy:
+      strict: true
+      egress:
+      - &id001
+        to:
+        - ipBlock:
+            cidr: 10.0.0.5/32
+        ports:
+        - protocol: TCP
+          port: 5432
+  asserts:
+  - equal:
+      path: spec.egress
+      value:
+      - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+      - *id001
+- it: egress rules do not enable isolation without strict mode
+  set:
+    defaultNetworkPolicy:
+      egress:
+      - *id001
+  asserts:
+  - equal:
+      path: spec.policyTypes
+      value:
+      - Ingress
+  - notExists:
+      path: spec.egress
+- it: no source namespaces denies all ingress
+  set:
+    defaultNetworkPolicy:
+      gatewayNamespaces: []
+  asserts:
+  - equal:
+      path: spec.ingress
+      value: []
+- it: same namespace alone works with no gateway namespaces
+  set:
+    defaultNetworkPolicy:
+      gatewayNamespaces: []
+      allowSameNamespace: true
+  asserts:
+  - equal:
+      path: spec.ingress[0].from
+      value:
+      - podSelector: {}
+- it: no declared ports denies all ingress
+  set:
+    deployment:
+      ports:
+        http: null
+  asserts:
+  - equal:
+      path: spec.ingress
+      value: []
+- it: disabled workloads do not contribute ports
+  set:
+    deployment:
+      enabled: false
+      ports:
+        http: 8080
+    statefulset:
+      enabled: false
+      ports:
+        https: 8443
+  asserts:
+  - equal:
+      path: spec.ingress
+      value: []
+- it: only statefulset ports are admitted when deployment is disabled
+  set:
+    deployment:
+      enabled: false
+    statefulset:
+      enabled: true
+      ports:
+        https: 8443
+  asserts:
+  - equal:
+      path: spec.ingress[0].ports
+      value:
+      - protocol: TCP
+        port: 8443
+- it: all enabled workload ports are admitted once
+  set:
+    deployment:
+      ports:
+        http: 8080
+        admin: 9090
+    statefulset:
+      enabled: true
+      ports:
+        http: 8080
+        https: '8443'
+  asserts:
+  - equal:
+      path: spec.ingress[0].ports
+      value:
+      - protocol: TCP
+        port: 9090
+      - protocol: TCP
+        port: 8080
+      - protocol: TCP
+        port: 8443
+- it: disabled custom policies suppress fallback
+  set:
+    networkPolicies:
+    - name: disabled
+      enabled: false
+  asserts:
+  - hasDocuments:
+      count: 0
+- it: empty custom maps and lists keep the secure fallback
+  set:
+    networkPolicy: {}
+    networkPolicies: []
+  asserts:
+  - hasDocuments:
+      count: 1
+  - equal:
+      path: spec.ingress[0].from
+      value:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: nginx-gateway
+- it: null settings restore secure defaults
+  set:
+    defaultNetworkPolicy:
+      enabled: null
+      allowSameNamespace: null
+      strict: null
+      gatewayNamespaces: null
+      egress: null
+  asserts:
+  - hasDocuments:
+      count: 1
+  - equal:
+      path: spec.policyTypes
+      value:
+      - Ingress
+  - equal:
+      path: spec.ingress[0].from
+      value:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: nginx-gateway
+- it: custom policy precedence ignores unused default settings
+  set:
+    networkPolicy:
+      policyTypes:
+      - Ingress
+    defaultNetworkPolicy:
+      strict: invalid
+  asserts:
+  - hasDocuments:
+      count: 1
+  - notExists:
+      path: spec.ingress
+- it: rejects non boolean enabled
+  set:
+    defaultNetworkPolicy:
+      enabled: 'true'
+  asserts:
+  - failedTemplate:
+      errorMessage: defaultNetworkPolicy.enabled must be a boolean (true or false)
+- it: rejects non boolean allowSameNamespace
+  set:
+    defaultNetworkPolicy:
+      allowSameNamespace: 'true'
+  asserts:
+  - failedTemplate:
+      errorMessage: defaultNetworkPolicy.allowSameNamespace must be a boolean (true
+        or false)
+- it: rejects non boolean strict
+  set:
+    defaultNetworkPolicy:
+      strict: 'true'
+  asserts:
+  - failedTemplate:
+      errorMessage: defaultNetworkPolicy.strict must be a boolean (true or false)
+- it: rejects namespace map
+  set:
+    defaultNetworkPolicy:
+      gatewayNamespaces:
+        name: edge
+  asserts:
+  - failedTemplate:
+      errorMessage: defaultNetworkPolicy.gatewayNamespaces must be a list of namespace
+        names
+- it: rejects invalid namespace ['']
+  set:
+    defaultNetworkPolicy:
+      gatewayNamespaces:
+      - ''
+  asserts:
+  - failedTemplate:
+      errorMessage: defaultNetworkPolicy.gatewayNamespaces entries must be non-empty
+        namespace names
+- it: rejects invalid namespace ['   ']
+  set:
+    defaultNetworkPolicy:
+      gatewayNamespaces:
+      - '   '
+  asserts:
+  - failedTemplate:
+      errorMessage: defaultNetworkPolicy.gatewayNamespaces entries must be non-empty
+        namespace names
+- it: rejects invalid namespace [123]
+  set:
+    defaultNetworkPolicy:
+      gatewayNamespaces:
+      - 123
+  asserts:
+  - failedTemplate:
+      errorMessage: defaultNetworkPolicy.gatewayNamespaces entries must be non-empty
+        namespace names
+- it: rejects non list strict egress
+  set:
+    defaultNetworkPolicy:
+      strict: true
+      egress:
+        ports:
+        - 53
+  asserts:
+  - failedTemplate:
+      errorMessage: defaultNetworkPolicy.egress must be a list of egress rules

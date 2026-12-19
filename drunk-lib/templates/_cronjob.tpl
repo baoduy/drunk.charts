@@ -40,6 +40,7 @@ spec:
         {{- . | nindent 8 }}
         {{- end }}
         spec:
+          {{- include "drunk-lib.hostIsolation" $root | nindent 10 }}
           # Security: API token mounting requires explicit opt-in
           automountServiceAccountToken: {{ include "drunk-lib.automountServiceAccountToken" $root }}
           {{- with (include "drunk-lib.jobScheduling" (dict "root" $root "job" .)) }}
@@ -56,14 +57,14 @@ spec:
           {{- end }}
           # Pod security context from .Values.podSecurityContext
           securityContext:
-            {{- toYaml $.Values.podSecurityContext | nindent 12 }}
+            {{- include "drunk-lib.podSecurityContext" $root | nindent 12 }}
           # Job restart policy
           restartPolicy: {{ .restartPolicy | default "OnFailure" }}
           containers:
           - name: {{ .name }}
             # Container security context from .Values.securityContext
             securityContext:
-              {{- toYaml $.Values.securityContext | nindent 14 }}
+              {{- include "drunk-lib.securityContext" $root | nindent 14 }}
             # Container image: job-specific or global image
             image: "{{ .image | default (printf "%s:%s" $.Values.global.image ($.Values.global.tag | default $.Chart.AppVersion)) }}"
             imagePullPolicy: "{{ .imagePullPolicy | default ($.Values.global.imagePullPolicy | default "Always") }}"
