@@ -1,4 +1,6 @@
-# Upgrade Guide: drunk-app / drunk-lib 1.x → 2.x
+# Upgrade Guide: drunk-app / drunk-lib 1.x → 2.2
+
+> **Upgrading to 2.2? Read [2.2: gateway-only ingress and restricted pods](#22-gateway-only-ingress-and-restricted-pods) first.** After the upgrade, ingress admits only pods from the `nginx-gateway` namespace. Traffic from every other namespace, including the release namespace, is dropped until you add those namespaces, enable `allowSameNamespace`, or disable the default policy.
 
 For teams upgrading an existing `drunk-app` release or a chart that includes `drunk-lib`, including the Monxa platform team's `mx-apps` migration. Upgrade the chart and reconcile changed values first; enable rollout-safety features in later, separate syncs.
 
@@ -6,12 +8,71 @@ This guide compares the last 1.x archives in this repository (`drunk-app` **1.3.
 
 ## Table of Contents
 
+- [2.2: gateway-only ingress and restricted pods](#22-gateway-only-ingress-and-restricted-pods)
+  - [Restore 2.1 behaviour](#restore-21-behaviour)
+- [2.1: dedicated ServiceAccount](#21-dedicated-serviceaccount)
 - [Breaking changes and migration hazards](#breaking-changes-and-migration-hazards)
 - [2.0.4](#204)
 - [Step-by-step migration](#step-by-step-migration)
 - [HPA replica ownership](#hpa-replica-ownership)
 - [New opt-in features](#new-opt-in-features)
 - [Verification sources](#verification-sources)
+
+## 2.2: gateway-only ingress and restricted pods
+
+**Main break: ingress becomes gateway-only.** 2.2 renders a [default NetworkPolicy](drunk-app.md#defaultnetworkpolicy) for every release. It admits only pods from the `nginx-gateway` namespace, on the app's declared TCP container ports. Same-namespace callers and gateways in other namespaces are dropped. Egress stays open unless you enable strict mode. Enforcement needs a CNI that supports NetworkPolicy.
+
+Before you upgrade, list every caller of the app and pick one fix:
+
+- Add each caller or gateway namespace to `defaultNetworkPolicy.gatewayNamespaces`. A list replaces the default, so keep `nginx-gateway` in it when you still use that gateway.
+- Set `defaultNetworkPolicy.allowSameNamespace: true` to admit pods in the release namespace.
+- Set `defaultNetworkPolicy.enabled: false` to render no default policy, as in 2.1.
+
+```yaml
+defaultNetworkPolicy:
+  gatewayNamespaces: [nginx-gateway, traefik-system]
+  allowSameNamespace: true
+```
+
+A release that already sets a non-empty `networkPolicy` or `networkPolicies` gets no default policy, and its custom policies render as before.
+
+The other 2.2 defaults:
+
+| Change | Who is affected | What to do |
+|--------|-----------------|------------|
+| Pods use restricted-profile contexts: `podSecurityContext` adds `runAsNonRoot: true`, `seccompProfile.type: RuntimeDefault` and `fsGroupChangePolicy: OnRootMismatch`; `securityContext` adds `privileged: false`. Deployment, StatefulSet, Job and CronJob pods share them. | Images that run as root, need a non-default seccomp profile, or rely on recursive volume ownership changes. | Override single keys or set them to `null`; Helm merges the rest. See [Pod Settings](drunk-app.md#pod-settings). |
+| `drunk-lib` applies the same restricted values as a fallback when a consumer gives no context. | Direct library consumers that set no `podSecurityContext` or `securityContext`. | Set `podSecurityContext: {}` and `securityContext: {}` to restore the previous missing contexts. See the [library fallback contract](../drunk-lib/README.md#security-context-fallbacks-22-breaking-defaults). |
+| Every pod renders `hostNetwork: false`, `hostPID: false` and `hostIPC: false`. No value enables them or renders `hostPort`. | None in practice: these fields were implicitly false before. | Nothing. |
+| API token mounting stays off and the charts create no Role, ClusterRole or bindings. | Apps that call the Kubernetes API. | Set `serviceAccount.automountToken: true` and grant RBAC separately. |
+
+### Restore 2.1 behaviour
+
+These values restore the 2.1 app contexts and the absence of a default policy:
+
+```yaml
+podSecurityContext:
+  runAsNonRoot: null
+  seccompProfile: null
+  fsGroupChangePolicy: null
+securityContext:
+  privileged: null
+defaultNetworkPolicy:
+  enabled: false
+```
+
+- User, group and fsGroup `10000` and the previous container restrictions stay in place.
+- Removing the new seccomp default can fail restricted Pod Security admission.
+- Host namespace fields stay explicitly `false`, matching their earlier implicit behaviour.
+- A direct `drunk-lib` consumer sets `podSecurityContext: {}` and `securityContext: {}` instead, plus `defaultNetworkPolicy.enabled: false`.
+
+## 2.1: dedicated ServiceAccount
+
+`serviceAccount.enabled` now defaults to `true`. Each app gets a dedicated ServiceAccount named after the app, or `serviceAccount.name` when set. The upgrade replaces pods that used the namespace's default account.
+
+- Reconcile any existing unmanaged ServiceAccount with the same name before upgrading.
+- Set `serviceAccount.enabled: false` to keep the previous account behaviour. API token mounting stays off either way unless `serviceAccount.automountToken: true` is set.
+
+See [serviceAccount](drunk-app.md#serviceaccount).
 
 ## Breaking changes and migration hazards
 
@@ -39,14 +100,16 @@ Versions below name the first tagged release containing a correction, rather tha
 
 The malformed 1.x app defaults also remained in the 2.0.0 archive. Tags 2.0.0–2.0.2 precede the correction; 2.0.3 contains it. An override values file was still read, so capture the values you actually supplied rather than assuming those releases deployed nothing.
 
-With the corrected defaults and no override, a consumer now gets:
+With the corrected defaults and no override, a 2.0.3 consumer got the list below. 2.1 and 2.2 changed the security, ServiceAccount and network lines; see [2.2](#22-gateway-only-ingress-and-restricted-pods) and [2.1](#21-dedicated-serviceaccount).
 
 - An enabled Deployment with **1 replica**, container port `http: 8080`, and default RollingUpdate `maxSurge: 1` / `maxUnavailable: 0`.
 - A **ClusterIP Service** exposing port `80` to the single HTTP container port.
 - A writable `tmp` **emptyDir** mounted at `/tmp`.
-- Pod user, group and filesystem group **10000**; a read-only root filesystem; all Linux capabilities dropped; privilege escalation disabled; non-root execution required.
+- Pod user, group and filesystem group **10000**; a read-only root filesystem; all Linux capabilities dropped; privilege escalation disabled; non-root execution required. From 2.2 also `seccompProfile.type: RuntimeDefault`, `fsGroupChangePolicy: OnRootMismatch` and `privileged: false`.
 - CPU requests and limits **100m**; memory requests and limits **128Mi**.
-- No dedicated ServiceAccount and no Ingress by default. `global` is empty: consumers must still supply the application image and tag.
+- No Ingress by default. `global` is empty: consumers must still supply the application image and tag.
+- From 2.1, a dedicated ServiceAccount with API token mounting off.
+- From 2.2, a default NetworkPolicy admitting ingress only from `nginx-gateway`.
 
 A library-only consumer inherits its own chart's defaults, not these `drunk-app` defaults.
 
