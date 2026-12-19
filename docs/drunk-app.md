@@ -27,7 +27,9 @@ The **drunk-app** Helm chart provides a production-ready framework for deploying
   - [volumes](#volumes)
     - [ConfigMap, Secret, projected and CSI volumes](#configmap-secret-projected-and-csi-volumes)
   - [serviceAccount](#serviceaccount)
+    - [General AKS workload identity](#general-aks-workload-identity)
   - [Pod Settings](#pod-settings)
+    - [Host namespaces and ports](#host-namespaces-and-ports)
   - [service](#service)
   - [httpRoute](#httproute)
     - [Response headers](#response-headers)
@@ -41,6 +43,7 @@ The **drunk-app** Helm chart provides a production-ready framework for deploying
     - [behavior and metrics](#behavior-and-metrics)
   - [Node Scheduling](#node-scheduling)
   - [podDisruptionBudget](#poddisruptionbudget)
+  - [defaultNetworkPolicy](#defaultnetworkpolicy)
   - [networkPolicies](#networkpolicies)
 - [Usage Examples](#usage-examples)
   - [Zero-downtime Deployment](#zero-downtime-deployment)
@@ -85,7 +88,8 @@ Review the [upgrade guide](upgrade-guide.md) before changing an existing release
 - 🔒 **TLS** — inline base64, file-based, or CA-only certificate modes
 - 🌐 **Ingress & Gateway API** — classic Ingress or modern HTTPRoute
 - 📈 **HPA** — CPU, memory and additional metric specs with optional scaling behavior
-- 🛡️ **Network Policies** — named, multiple policies with fine-grained rules
+- 🛡️ **Network Policies** — a default gateway-only ingress policy, or named, multiple policies with fine-grained rules
+- 🔐 **Security** — restricted-profile security contexts, host namespaces always off, no API token and no RBAC by default
 - 💾 **Storage** — PVC map and emptyDir volumes
 
 ---
@@ -810,16 +814,33 @@ See [library volume sources](../drunk-lib/README.md#environment-sources-and-volu
 | `serviceAccount.annotations` | object | `{}` | Annotations (e.g. IRSA, Workload Identity bindings) |
 
 These charts create no Role, ClusterRole, RoleBinding or ClusterRoleBinding; grant required API permissions separately.
-Token mounting stays off with `serviceAccount.enabled: false` unless `serviceAccount.automountToken: true` is set.
+API token mounting is off by default. Deployment, StatefulSet, Job and CronJob pods keep it off even with `serviceAccount.enabled: false`, unless `serviceAccount.automountToken: true` is set. Enable it only when the app needs the Kubernetes API.
+Disabling token mounting does not revoke RBAC grants or remove credentials supplied another way.
 Starting with 2.1, dedicated accounts are enabled by default; set `serviceAccount.enabled: false` to retain the previous account behavior.
 Upgrades replace pods and require reconciling any existing unmanaged account with the same name.
+
+#### General AKS workload identity
+
+Use this to reach Azure Storage, Service Bus or another authorized Azure resource through the Azure Identity SDK. It is independent of Key Vault CSI; for Key Vault secrets see [secretProvider workload identity](#workload-identity). The same block is in `values.example.yaml`.
 
 ```yaml
 serviceAccount:
   enabled: true
+  name: azure-app
+  automountToken: false
   annotations:
-    iam.gke.io/gcp-service-account: "my-app@project.iam.gserviceaccount.com"
+    azure.workload.identity/client-id: "11111111-2222-3333-4444-555555555555"
+deployment:
+  podLabels:
+    azure.workload.identity/use: "true"
 ```
+
+- Enable the AKS OIDC issuer and workload identity on the cluster.
+- Create a federated credential for the cluster issuer, with subject `system:serviceaccount:<release-namespace>:azure-app` and audience `api://AzureADTokenExchange`.
+- Assign the managed identity only the Azure role it needs on the target resource. The client ID above is a placeholder.
+- For a StatefulSet use `statefulset.podLabels`; batch pods use each job's `podLabels`.
+
+The AKS webhook projects an Azure audience token separately from the disabled Kubernetes API token. See Microsoft's [workload identity guide](https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview).
 
 ---
 
@@ -836,15 +857,24 @@ deployment:
     prometheus.io/port: "8080"
 ```
 
+Since 2.2 the default contexts are compatible with the Linux [restricted Pod Security Standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/). Deployment, StatefulSet, Job and CronJob pods use the same contexts, and Deployment and StatefulSet init containers share the main container context. These defaults do not enforce admission once you override them.
+
+Helm merges your context maps with the chart's. Override any key on its own; set a key to `null` to remove it. An empty map does not clear the merged defaults.
+
+`drunk-lib` applies the same restricted values as a fallback when a consumer chart gives no context. A direct library consumer gets no merge: an explicit context replaces the fallback exactly. See the [library fallback contract](../drunk-lib/README.md#security-context-fallbacks-22-breaking-defaults).
+
 #### podSecurityContext
 
 Security context applied at the **pod** level.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `podSecurityContext.fsGroup` | int | `10000` | File system group for mounted volumes |
+| `podSecurityContext.runAsNonRoot` | bool | `true` | Refuse to run any container as UID 0 |
 | `podSecurityContext.runAsUser` | int | `10000` | UID to run the container as |
 | `podSecurityContext.runAsGroup` | int | `10000` | GID to run the container as |
+| `podSecurityContext.fsGroup` | int | `10000` | File system group for mounted volumes |
+| `podSecurityContext.seccompProfile.type` | string | `RuntimeDefault` | Seccomp profile for every container |
+| `podSecurityContext.fsGroupChangePolicy` | string | `OnRootMismatch` | Change volume ownership only when the root does not match |
 
 #### securityContext
 
@@ -852,18 +882,26 @@ Security context applied at the **container** level.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `securityContext.capabilities.drop` | string[] | `["ALL"]` | Linux capabilities to drop |
-| `securityContext.readOnlyRootFilesystem` | bool | `true` | Mount the root filesystem read-only |
+| `securityContext.privileged` | bool | `false` | Never run the container privileged |
 | `securityContext.allowPrivilegeEscalation` | bool | `false` | Prevent privilege escalation |
+| `securityContext.readOnlyRootFilesystem` | bool | `true` | Mount the root filesystem read-only |
 | `securityContext.runAsNonRoot` | bool | `true` | Refuse to run as UID 0 |
+| `securityContext.capabilities.drop` | string[] | `["ALL"]` | Linux capabilities to drop |
+
+The chart defaults, written out:
 
 ```yaml
 podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+  fsGroupChangePolicy: OnRootMismatch
   fsGroup: 10000
   runAsUser: 10000
   runAsGroup: 10000
 
 securityContext:
+  privileged: false
   capabilities:
     drop:
       - ALL
@@ -871,6 +909,17 @@ securityContext:
   allowPrivilegeEscalation: false
   runAsNonRoot: true
 ```
+
+To change one key, set only that key. This keeps every other default:
+
+```yaml
+podSecurityContext:
+  fsGroupChangePolicy: Always
+```
+
+#### Host namespaces and ports
+
+Every pod always renders `hostNetwork: false`, `hostPID: false` and `hostIPC: false`. No value enables host namespaces or renders `hostPort`. The chart grants no Kubernetes RBAC permissions; existing external credentials or RBAC grants remain the cluster owner's responsibility.
 
 ---
 
@@ -1261,9 +1310,59 @@ A PDB limits voluntary evictions; the Deployment strategy controls rolling-updat
 
 ---
 
+### defaultNetworkPolicy
+
+Since 2.2 the chart renders a default ingress NetworkPolicy. It admits only pods from the `nginx-gateway` namespace, on the app's declared container ports. Same-namespace callers and other gateways are dropped until you add them. This is the main upgrade break; see the [upgrade guide](upgrade-guide.md#22-gateway-only-ingress-and-restricted-pods).
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `defaultNetworkPolicy.enabled` | bool | `true` | Render the default policy |
+| `defaultNetworkPolicy.gatewayNamespaces` | string[] | `[nginx-gateway]` | Namespace names matched by `kubernetes.io/metadata.name`; a list replaces the default |
+| `defaultNetworkPolicy.allowSameNamespace` | bool | `false` | Also admit pods in the release namespace, on the same declared ports |
+| `defaultNetworkPolicy.strict` | bool | `false` | Add Egress isolation, permitting UDP/TCP port 53 and the extra rules |
+| `defaultNetworkPolicy.egress` | object[] | `[]` | Extra Kubernetes egress rules appended in strict mode; otherwise unused |
+
+How the policy is built:
+
+- It selects this release's app labels.
+- It collects TCP container ports from enabled Deployment and StatefulSet workloads and removes duplicates. It never uses the Service's exposed port instead.
+- No sources or no ports means all ingress is denied.
+- Jobs and CronJobs have no declared listening ports or app selector labels by default.
+- Missing or null settings use the defaults above.
+
+**Custom policies suppress the default.** A non-empty `networkPolicy` or `networkPolicies` turns the default off, even when every entry in `networkPolicies` is disabled. An empty custom map or list keeps the default. Set `defaultNetworkPolicy.enabled: false` to remove it explicitly.
+
+**Egress stays open unless strict mode is on.** Strict mode isolates egress and allows only port 53 (UDP and TCP, to any destination, for cluster DNS) plus the rules in `defaultNetworkPolicy.egress`. It does not inspect the DNS protocol. Add rules for databases, Azure identity endpoints and resource APIs before you enable it.
+
+[NetworkPolicy enforcement](https://kubernetes.io/docs/concepts/services-networking/network-policies/) needs a supporting CNI. Other policies that select the same pods add their allowed traffic.
+
+Admit a second gateway and same-namespace callers:
+
+```yaml
+defaultNetworkPolicy:
+  gatewayNamespaces: [nginx-gateway, traefik-system]
+  allowSameNamespace: true
+```
+
+Isolate egress, allowing DNS plus one database subnet:
+
+```yaml
+defaultNetworkPolicy:
+  strict: true
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.20.0.0/24
+      ports:
+        - protocol: TCP
+          port: 5432
+```
+
+---
+
 ### networkPolicies
 
-Controls pod-level network access. Requires a CNI plugin that supports NetworkPolicy (Calico, Cilium, Weave Net).
+Controls pod-level network access. Any non-empty custom policy suppresses the [default policy](#defaultnetworkpolicy); a non-empty `networkPolicies` list takes precedence over `networkPolicy`. Requires a CNI plugin that supports NetworkPolicy (Calico, Cilium, Weave Net).
 
 #### Multiple Policies — Recommended
 
@@ -1556,7 +1655,15 @@ networkPolicies:
 
 ## Upgrade Notes
 
-Use the [1.x → 2.x upgrade guide](upgrade-guide.md) for verified breaking changes, value renames and rollout-safety adoption.
+Use the [upgrade guide](upgrade-guide.md) for verified breaking changes, value renames and rollout-safety adoption.
+
+### 2.2
+
+Ingress now admits only pods from `nginx-gateway`, and pods use restricted-profile security contexts. See the [2.2 migration notes](upgrade-guide.md#22-gateway-only-ingress-and-restricted-pods) and [how to restore 2.1 behaviour](upgrade-guide.md#restore-21-behaviour).
+
+### 2.1
+
+Each app gets a dedicated ServiceAccount by default. See the [2.1 migration notes](upgrade-guide.md#21-dedicated-serviceaccount).
 
 ### 2.0.4
 
@@ -1595,6 +1702,8 @@ kubectl get events --sort-by=.metadata.creationTimestamp
 ```
 
 ### NetworkPolicy Blocking Traffic
+
+Since 2.2 the [default policy](#defaultnetworkpolicy) admits only pods from `nginx-gateway`. Add the caller's namespace to `defaultNetworkPolicy.gatewayNamespaces` or set `defaultNetworkPolicy.allowSameNamespace: true`.
 
 ```bash
 # List active policies
