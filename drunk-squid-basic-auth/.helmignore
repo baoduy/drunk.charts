@@ -24,4 +24,6 @@
 tests
 *.sh
 *.test.yaml
-drunk-squid-proxy-*.tgz
+drunk-squid-basic-auth-proxy-*.tgz
+values.local.yaml
+index.yaml
