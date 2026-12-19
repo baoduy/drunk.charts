@@ -17,9 +17,9 @@ proxy:
   defaultNetworkPolicy:
     enabled: false
   securityContext:
-#    capabilities:
-#      drop:
-#        - ALL
+    capabilities:
+      drop: [ALL]
+      add: [CHOWN, SETUID, SETGID]
     readOnlyRootFilesystem: false
     allowPrivilegeEscalation: true
     runAsNonRoot: false

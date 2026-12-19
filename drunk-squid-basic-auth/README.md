@@ -17,10 +17,12 @@ The optional upstream ingress-nginx controller keeps its own API access and RBAC
 ## 2.1.1: compatibility with drunk-app 2.2
 
 The proxy corrects `odSecurityContext` to `podSecurityContext`, sets pod user/group/fsGroup
-to `0`, and disables pod-level `runAsNonRoot`, allowing Squid to run as root as intended.
+to `0`, and disables pod-level `runAsNonRoot` so the entrypoint can prepare Squid's files.
 The compatible `RuntimeDefault` seccomp profile and `OnRootMismatch` volume policy remain.
 `proxy.securityContext` retains writable files, privilege escalation, and root
-execution; capabilities still drop `ALL` and `privileged` remains `false`.
+execution. Capabilities drop `ALL`, then add only `CHOWN`, `SETUID`, and `SETGID`.
+The entrypoint needs `CHOWN` to set file ownership; Squid needs `SETUID`/`SETGID`
+to drop to its service user. `privileged` remains `false`.
 `proxy.defaultNetworkPolicy.enabled: false` preserves the proxy's existing ingress
 and egress behavior. Set it to `true` and configure allowed gateway namespaces
 before adopting the app chart's new gateway-only policy.

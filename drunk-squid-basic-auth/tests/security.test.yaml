@@ -3,7 +3,7 @@ templates:
 - charts/proxy/templates/deployment.yaml
 - charts/proxy/templates/networkPolicy.yaml
 tests:
-- it: proxy allows root and writable files while opting out of gateway only ingress
+- it: proxy permits startup capabilities and writable files while opting out of gateway only ingress
   asserts:
   - template: charts/proxy/templates/networkPolicy.yaml
     hasDocuments:
@@ -25,6 +25,10 @@ tests:
         capabilities:
           drop:
           - ALL
+          add:
+          - CHOWN
+          - SETUID
+          - SETGID
         readOnlyRootFilesystem: false
         allowPrivilegeEscalation: true
         runAsNonRoot: false
