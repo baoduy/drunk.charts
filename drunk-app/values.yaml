@@ -154,10 +154,15 @@ serviceAccount:
   annotations: {}
 
 podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+  fsGroupChangePolicy: OnRootMismatch
   fsGroup: 10000
   runAsUser: 10000
   runAsGroup: 10000
 securityContext:
+  privileged: false
   capabilities:
     drop:
       - ALL
@@ -235,7 +240,13 @@ affinity: {}
 
 # Network Policies - Control network access to pods
 # Supports both single policy (legacy) and multiple policies (new)
-# Disabled by default - uncomment and configure as needed
+# Custom policies replace the default gateway-only policy below.
+defaultNetworkPolicy:
+  enabled: true
+  gatewayNamespaces: [nginx-gateway]
+  allowSameNamespace: false
+  strict: false
+  egress: [] # additional rules used only when strict is true
 
 # Legacy single policy configuration (backward compatible):
 # networkPolicy:

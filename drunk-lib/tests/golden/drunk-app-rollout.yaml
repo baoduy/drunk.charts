@@ -1,11 +1,40 @@
 ---
+# Source: drunk-app/templates/networkPolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-release-drunk-app-default
+  labels:
+    helm.sh/chart: drunk-app-2.2.0
+    app.kubernetes.io/name: drunk-app
+    app.kubernetes.io/instance: test-release
+    app.kubernetes.io/version: "latest"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: drunk-app
+      app.kubernetes.io/instance: test-release
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: nginx-gateway
+      ports:
+        - port: 8080
+          protocol: TCP
+        - port: 8443
+          protocol: TCP
+---
 # Source: drunk-app/templates/pdb.yaml
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: test-release-drunk-app
   labels:
-    helm.sh/chart: drunk-app-2.1.0
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -24,7 +53,7 @@ kind: ServiceAccount
 metadata:
   name: drunk-app
   labels:
-    helm.sh/chart: drunk-app-2.1.0
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -41,7 +70,7 @@ kind: Service
 metadata:
   name: test-release-drunk-app
   labels: 
-    helm.sh/chart: drunk-app-2.1.0
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -76,7 +105,7 @@ kind: Deployment
 metadata:
   name: test-release-drunk-app
   labels:
-    helm.sh/chart: drunk-app-2.1.0
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -107,6 +136,9 @@ spec:
         app.kubernetes.io/name: drunk-app
         app.kubernetes.io/instance: test-release
     spec:
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
       # Security: API token mounting requires explicit opt-in
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45
@@ -116,8 +148,12 @@ spec:
       # Pod security context from .Values.podSecurityContext
       securityContext:
         fsGroup: 10000
+        fsGroupChangePolicy: OnRootMismatch
         runAsGroup: 10000
+        runAsNonRoot: true
         runAsUser: 10000
+        seccompProfile:
+          type: RuntimeDefault
       # Init containers for setup tasks (optional)
 
       # Begin Containers - main application containers
@@ -129,6 +165,7 @@ spec:
             capabilities:
               drop:
               - ALL
+            privileged: false
             readOnlyRootFilesystem: true
             runAsNonRoot: true
           # Container image from .Values.global.image and .Values.global.tag
@@ -240,7 +277,7 @@ kind: HorizontalPodAutoscaler
 metadata:
   name: test-release-drunk-app
   labels:
-    helm.sh/chart: drunk-app-2.1.0
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"

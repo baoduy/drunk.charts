@@ -8,11 +8,18 @@ proxy:
     enabled: true
     ports:
       tcp: '3128'
-  odSecurityContext: {}
+  # Squid needs root and writable files; retain compatible seccomp/volume defaults.
+  podSecurityContext:
+    fsGroup: 0
+    runAsUser: 0
+    runAsGroup: 0
+    runAsNonRoot: false
+  defaultNetworkPolicy:
+    enabled: false
   securityContext:
-#    capabilities:
-#      drop:
-#        - ALL
+    capabilities:
+      drop: [ALL]
+      add: [CHOWN, SETUID, SETGID]
     readOnlyRootFilesystem: false
     allowPrivilegeEscalation: true
     runAsNonRoot: false

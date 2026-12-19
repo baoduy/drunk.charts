@@ -37,7 +37,7 @@ Then `helm dependency update` and reference any of the named templates below fro
 | `_imagePull-secret.tpl` | `drunk-lib.imagePullSecret` | `imageCredentials` | dockerconfig `Secret` |
 | `_ingress.tpl` | `drunk-lib.ingress` | `ingress` | networking.k8s.io/v1 `Ingress` |
 | `_job.tpl` | `drunk-lib.jobs` | `jobs[]` | `Job` (one per entry) |
-| `_networkPolicy.tpl` | `drunk-lib.networkPolicies` | `networkPolicy`, `networkPolicies[]` | `NetworkPolicy` |
+| `_networkPolicy.tpl` | `drunk-lib.networkPolicies` | `defaultNetworkPolicy`, `networkPolicy`, `networkPolicies[]` | `NetworkPolicy` |
 | `_pdb.tpl` | `drunk-lib.pdb` | `podDisruptionBudget` | `policy/v1` `PodDisruptionBudget` |
 | `_secretprovider.tpl` | `drunk-lib.secretProvider` | `secretProvider` | `SecretProviderClass` (CSI Secrets Store) |
 | `_secrets.tpl` | `drunk-lib.secrets` | `secrets`, `secretFrom` | `Secret` |
@@ -286,7 +286,7 @@ MIT — see [LICENSE](LICENSE).
 | `drunk-lib.serviceAccount` | `serviceAccount.enabled: true` | `serviceAccount.name`, `serviceAccount.annotations`, `serviceAccount.automountToken` (bool, default false) |
 | `drunk-lib.gateway` | `gateway.enabled: true` | all `gateway.*` keys |
 | `drunk-lib.httpRoute` | `httpRoute.enabled: true` | all `httpRoute.*` keys |
-| `drunk-lib.networkPolicies` | `networkPolicies` array | `networkPolicy` (legacy single-policy) |
+| `drunk-lib.networkPolicies` | Default gateway-only policy when custom policies are absent | `defaultNetworkPolicy`, `networkPolicies` array, `networkPolicy` (legacy single-policy) |
 | `drunk-lib.volumes` | `volumes` map | — |
 | `drunk-lib.secretProvider` | `secretProvider.enabled: true` | all `secretProvider.*` keys |
 | `drunk-lib.imagePullSecret` | `imageCredentials` map | — |
@@ -306,6 +306,72 @@ An app enabling token mounting must receive permissions separately.
 dedicated app account. Set it to `false` to retain the previous account behavior;
 resolve any existing unmanaged account with the same name before upgrading.
 Library consumers still choose whether to enable account creation.
+
+### Security context fallbacks (2.2 breaking defaults)
+
+Library values do not populate a parent chart's `.Values`. The shared security
+helpers therefore provide these fallbacks when the consumer omits a context key:
+
+| Value | Fallback |
+|-------|----------|
+| `podSecurityContext.runAsNonRoot` | `true` |
+| `podSecurityContext.runAsUser`, `podSecurityContext.runAsGroup`, `podSecurityContext.fsGroup` | `10000` |
+| `podSecurityContext.seccompProfile.type` | `RuntimeDefault` |
+| `podSecurityContext.fsGroupChangePolicy` | `OnRootMismatch` |
+| `securityContext.privileged` | `false` |
+| `securityContext.allowPrivilegeEscalation` | `false` |
+| `securityContext.readOnlyRootFilesystem` | `true` |
+| `securityContext.runAsNonRoot` | `true` |
+| `securityContext.capabilities.drop` | `[ALL]` |
+
+`drunk-lib.podSecurityContext` and `drunk-lib.securityContext` apply consistently
+to Deployment, StatefulSet, Job and CronJob pods, including existing init containers.
+An explicit context replaces the fallback exactly; `{}` renders an empty context.
+To change one key while keeping the other defaults in a direct library consumer,
+copy the fallback map and change or omit that key. For `drunk-app`, Helm merges
+the chart's declared maps, so overriding a single key preserves the rest; `null`
+removes that key. Setting every context field to `null` leaves an empty map.
+
+`drunk-lib.hostIsolation` always emits `hostNetwork: false`, `hostPID: false`, and
+`hostIPC: false`. There are no host namespace or host port settings.
+Context overrides can weaken the restricted-profile defaults; they do not bypass
+cluster admission. See the [Kubernetes standard](https://kubernetes.io/docs/concepts/security/pod-security-standards/).
+
+### Default gateway-only NetworkPolicy (2.2 breaking default)
+
+`drunk-lib.networkPolicies`, including its aggregate include, emits a default
+policy even when a consumer supplies no network settings.
+
+| Value | Default | Meaning |
+|-------|---------|---------|
+| `defaultNetworkPolicy.enabled` | `true` | Render the default policy |
+| `defaultNetworkPolicy.gatewayNamespaces` | `[nginx-gateway]` | Namespace-name selectors using `kubernetes.io/metadata.name`; lists replace the default |
+| `defaultNetworkPolicy.allowSameNamespace` | `false` | Add same-namespace pods to allowed sources |
+| `defaultNetworkPolicy.strict` | `false` | Isolate egress, allowing UDP/TCP port 53 plus extra rules |
+| `defaultNetworkPolicy.egress` | `[]` | Extra Kubernetes egress rules, appended only in strict mode |
+
+Ingress selects the release's app labels and permits TCP container ports from
+enabled Deployment and StatefulSet port maps. Duplicates are removed. No sources
+or no ports means deny all ingress. Job and CronJob pods have no app selector
+labels or declared listening ports by default. Egress remains open by default.
+Strict mode allows port 53 to any destination and does not inspect DNS payloads.
+Supply extra rules for application dependencies, including Azure identity/resource APIs.
+Missing or null settings keep the defaults; explicit `false` and empty lists are respected.
+
+Any non-empty `networkPolicy` or `networkPolicies` suppresses the default,
+including a list containing only disabled custom policies. Existing custom-policy
+rendering and precedence are unchanged. Empty custom maps/lists retain the default.
+This avoids broadening custom rules because
+[Kubernetes policies are additive](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
+Enforcement requires a supporting CNI.
+
+**Migration:** gateway-only ingress breaks same-namespace callers and gateways in
+other namespaces. Add their namespaces or enable `allowSameNamespace`, or disable
+`defaultNetworkPolicy.enabled` to restore the previous absence of a default policy.
+A direct library consumer restores its previous missing contexts by explicitly
+setting both `podSecurityContext: {}` and `securityContext: {}`. App consumers use
+the [2.1 compatibility overrides](../drunk-app/README.md#security-and-network-isolation-22-breaking-defaults).
+Host fields remain explicitly false, matching their prior implicit behavior.
 
 ### Optional HPA behavior and metrics
 

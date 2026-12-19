@@ -94,6 +94,8 @@ deployment:
     - run
     - "--token"
     - $(token)
+  podLabels:
+    azure.workload.identity/use: "true"
   podAnnotations:
     testMe: drunk-coding
   replicaCount: 3
@@ -129,6 +131,8 @@ statefulset:
     - run
     - "--token"
     - $(token)
+  podLabels:
+    azure.workload.identity/use: "true"
   podAnnotations:
     testMe: drunk-coding
 
@@ -173,15 +177,28 @@ volumes:
     readOnly: false
     emptyDir: true
 
+# General AKS workload identity: Azure Storage, Service Bus, or any authorized Azure resource.
+# Enable the AKS OIDC issuer and workload identity, create a federated credential for
+# system:serviceaccount:<release-namespace>:<serviceAccount.name>, and assign the
+# managed identity an Azure role scoped to the target resource. Use Azure Identity SDK.
+# The webhook projects its own Azure token; leave the Kubernetes API token off.
 serviceAccount:
   enabled: true
-  annotations: {}
+  name: azure-app
+  automountToken: false
+  annotations:
+    azure.workload.identity/client-id: "11111111-2222-3333-4444-555555555555"
 
 podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+  fsGroupChangePolicy: OnRootMismatch
   fsGroup: 10000
   runAsUser: 10000
   runAsGroup: 10000
 securityContext:
+  privileged: false
   capabilities:
     drop:
       - ALL
@@ -244,16 +261,11 @@ podDisruptionBudget:
   minAvailable: 1
   unhealthyPodEvictionPolicy: AlwaysAllow
 
-# Allow all ingress, restrict egress to 192.168.253.253 only
-networkPolicies:
-  - name: allow-all-ingress-restrict-egress
-    enabled: true
-    policyTypes:
-      - Ingress
-      - Egress
-    ingress:
-      - {} # Allow all ingress
-    egress:
-      - to:
-          - ipBlock:
-              cidr: 192.168.253.253/32
+# Permit both the default gateway namespace and the HTTPRoute parent namespace above.
+# Egress stays open for Azure identity and resource APIs.
+defaultNetworkPolicy:
+  enabled: true
+  gatewayNamespaces: [nginx-gateway, drunk-gateway]
+  allowSameNamespace: false
+  strict: false
+  egress: [] # additional Kubernetes egress rules; used only with strict: true

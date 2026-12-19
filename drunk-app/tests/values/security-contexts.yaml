@@ -1,0 +1,13 @@
+global:
+  image: nginx
+  initContainer:
+    image: busybox:latest
+deployment:
+  enabled: true
+statefulset:
+  enabled: true
+jobs:
+- name: once
+cronJobs:
+- name: daily
+  schedule: '@daily'

@@ -167,3 +167,29 @@ secretProvider:
 #   name: "" # default: app.name
 #   annotations: {}
 #   automountToken: false # boolean; true requires separately granted RBAC
+
+# Secure fallbacks also apply when a consumer omits these keys entirely.
+# Explicit consumer contexts replace the fallback; drunk-app merges its own value maps.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10000
+  runAsGroup: 10000
+  fsGroup: 10000
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  privileged: false
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop: [ALL]
+
+# Only used without a non-empty networkPolicy or networkPolicies value.
+defaultNetworkPolicy:
+  enabled: true
+  gatewayNamespaces: [nginx-gateway]
+  allowSameNamespace: false
+  strict: false
+  egress: [] # additional rules used only when strict is true

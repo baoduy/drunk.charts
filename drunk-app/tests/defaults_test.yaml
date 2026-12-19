@@ -25,6 +25,10 @@ tests:
       - equal:
           path: spec.template.spec.securityContext
           value:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+            fsGroupChangePolicy: OnRootMismatch
             fsGroup: 10000
             runAsUser: 10000
             runAsGroup: 10000
@@ -38,6 +42,7 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].securityContext
           value:
+            privileged: false
             runAsNonRoot: true
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false

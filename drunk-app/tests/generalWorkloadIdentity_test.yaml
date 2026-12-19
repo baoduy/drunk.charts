@@ -1,0 +1,49 @@
+suite: General AKS workload identity sample
+values:
+- ../values.example.yaml
+templates:
+- deployment.yaml
+- statefulset.yaml
+- serviceAccount.yaml
+tests:
+- it: deployment.yaml receives general Azure workload identity without Kubernetes
+    API token
+  template: deployment.yaml
+  set:
+    statefulset:
+      enabled: true
+  asserts:
+  - equal:
+      path: spec.template.metadata.labels['azure.workload.identity/use']
+      value: 'true'
+  - equal:
+      path: spec.template.spec.serviceAccountName
+      value: azure-app
+  - equal:
+      path: spec.template.spec.automountServiceAccountToken
+      value: false
+- it: statefulset.yaml receives general Azure workload identity without Kubernetes
+    API token
+  template: statefulset.yaml
+  set:
+    statefulset:
+      enabled: true
+  asserts:
+  - equal:
+      path: spec.template.metadata.labels['azure.workload.identity/use']
+      value: 'true'
+  - equal:
+      path: spec.template.spec.serviceAccountName
+      value: azure-app
+  - equal:
+      path: spec.template.spec.automountServiceAccountToken
+      value: false
+- it: sample annotates the ServiceAccount and leaves API token mounting off
+  template: serviceAccount.yaml
+  asserts:
+  - equal:
+      path: metadata.annotations['azure.workload.identity/client-id']
+      value: 11111111-2222-3333-4444-555555555555
+  - equal:
+      path: automountServiceAccountToken
+      value: false
