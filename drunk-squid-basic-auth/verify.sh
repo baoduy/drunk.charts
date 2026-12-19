@@ -1,7 +1,14 @@
-rm -rf ../_output
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
 
-helm template drunk-squid-proxy ./ --values ./values.local.yaml --output-dir ../_output --debug
-helm lint ./ #--values ./values.yaml
+VALUES_FILE="./values.local.yaml"
+if [[ ! -f "$VALUES_FILE" ]]; then
+    VALUES_FILE="./values.local.yaml.example"
+fi
+OUTPUT_DIR="../_output/drunk-squid-basic-auth"
+mkdir -p "$OUTPUT_DIR"
 
-helm package ./
-helm repo index ./
+helm template drunk-squid-proxy ./ --values "$VALUES_FILE" --output-dir "$OUTPUT_DIR"
+helm lint ./ --values "$VALUES_FILE"
+helm package ./ --destination "$OUTPUT_DIR"
