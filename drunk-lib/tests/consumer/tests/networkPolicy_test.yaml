@@ -1,0 +1,27 @@
+suite: Library default NetworkPolicy without parent settings
+templates:
+- networkPolicy.yaml
+tests:
+- it: missing defaultNetworkPolicy uses gateway only defaults
+  set:
+    deployment:
+      ports:
+        http: 8080
+  asserts:
+  - hasDocuments:
+      count: 1
+  - equal:
+      path: spec.policyTypes
+      value:
+      - Ingress
+  - equal:
+      path: spec.ingress[0].from
+      value:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: nginx-gateway
+  - equal:
+      path: spec.ingress[0].ports
+      value:
+      - port: 8080
+        protocol: TCP

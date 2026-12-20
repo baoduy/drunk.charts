@@ -2,13 +2,33 @@ suites: NetworkPolicy Template Test Suite
 templates:
   - networkPolicy.yaml
 tests:
-  - it: should not create NetworkPolicy when neither networkPolicy nor networkPolicies is defined
+  - it: should create gateway-only NetworkPolicy when custom policies are absent
     set:
       deployment:
         enabled: true
     asserts:
       - hasDocuments:
-          count: 0
+          count: 1
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress]
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: nginx-gateway
+              ports:
+                - port: 8080
+                  protocol: TCP
+      - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app.kubernetes.io/name: drunk-app
+            app.kubernetes.io/instance: RELEASE-NAME
+      - notExists:
+          path: spec.egress
 
   - it: should create a single NetworkPolicy with legacy configuration
     set:

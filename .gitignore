@@ -7,3 +7,6 @@
 .worktrees/
 .gitnexus
 node_modules/
+/drunk-squid-basic-auth/values.local.yaml
+/drunk-squid-basic-auth/*.tgz
+/drunk-squid-basic-auth/index.yaml

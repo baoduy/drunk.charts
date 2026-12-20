@@ -90,8 +90,9 @@ spec:
         {{ $k }}: {{ $v | quote }}
         {{- end }}
     spec:
-      # Security: disable automatic service account token mounting
-      automountServiceAccountToken: false
+      {{- include "drunk-lib.hostIsolation" . | nindent 6 }}
+      # Security: API token mounting requires explicit opt-in
+      automountServiceAccountToken: {{ include "drunk-lib.automountServiceAccountToken" . }}
       {{- with .Values.deployment.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}
@@ -108,10 +109,8 @@ spec:
       serviceAccountName: {{ include "app.serviceAccountName" . }}
       {{- end }}
       # Pod security context from .Values.podSecurityContext
-      {{- if .Values.podSecurityContext }}
       securityContext:
-        {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      {{- end }}
+        {{- include "drunk-lib.podSecurityContext" . | nindent 8 }}
       # Init containers for setup tasks (optional)
       {{- if .Values.global.initContainer }}
       # Begin initContainers - setup tasks that run before main container
@@ -119,7 +118,7 @@ spec:
         - name: {{ include "app.name" . }}-init
           # Init container security context
           securityContext:
-            {{- toYaml .Values.securityContext | nindent 12 }}
+            {{- include "drunk-lib.securityContext" . | nindent 12 }}
           # Init container image from .Values.global.initContainer.image
           image: "{{ .Values.global.initContainer.image }}"
           imagePullPolicy: "IfNotPresent"
@@ -198,10 +197,8 @@ spec:
       containers:
         - name: {{ include "app.name" . }}
           # Main container security context from .Values.securityContext
-          {{- if .Values.securityContext }}
           securityContext:
-            {{- toYaml .Values.securityContext | nindent 12 }}
-          {{- end }}
+            {{- include "drunk-lib.securityContext" . | nindent 12 }}
           # Container image from .Values.global.image and .Values.global.tag
           image: "{{ .Values.global.image }}:{{ .Values.global.tag | default .Chart.AppVersion }}"
           imagePullPolicy: "{{ .Values.global.imagePullPolicy | default "Always" }}"

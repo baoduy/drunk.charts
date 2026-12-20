@@ -1,0 +1,36 @@
+suite: Squid preserves required security exceptions
+templates:
+- charts/proxy/templates/deployment.yaml
+- charts/proxy/templates/networkPolicy.yaml
+tests:
+- it: proxy permits startup capabilities and writable files while opting out of gateway only ingress
+  asserts:
+  - template: charts/proxy/templates/networkPolicy.yaml
+    hasDocuments:
+      count: 0
+  - equal:
+      path: spec.template.spec.securityContext
+      value:
+        fsGroup: 0
+        runAsUser: 0
+        runAsGroup: 0
+        runAsNonRoot: false
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+    template: charts/proxy/templates/deployment.yaml
+  - equal:
+      path: spec.template.spec.containers[0].securityContext
+      value:
+        capabilities:
+          drop:
+          - ALL
+          add:
+          - CHOWN
+          - SETUID
+          - SETGID
+        readOnlyRootFilesystem: false
+        allowPrivilegeEscalation: true
+        runAsNonRoot: false
+        privileged: false
+    template: charts/proxy/templates/deployment.yaml

@@ -1,14 +1,11 @@
 ---
 # Source: drunk-app/templates/networkPolicy.yaml
-# NetworkPolicy resource (multi-policy configuration)
-# Creates a NetworkPolicy for each entry in .Values.networkPolicies
-# Each policy controls network access to pods using labels, namespaces, and CIDR blocks
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: test-release-drunk-test-app-allow-all-ingress-restrict-egress
+  name: test-release-drunk-test-app-default
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -20,13 +17,19 @@ spec:
       app.kubernetes.io/instance: test-release
   policyTypes:
     - Ingress
-    - Egress
   ingress:
-    - {}
-  egress:
-    - to:
-      - ipBlock:
-          cidr: 192.168.253.253/32
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: nginx-gateway
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: drunk-gateway
+      ports:
+        - port: 8080
+          protocol: TCP
+        - port: 9090
+          protocol: TCP
 ---
 # Source: drunk-app/templates/pdb.yaml
 apiVersion: policy/v1
@@ -34,7 +37,7 @@ kind: PodDisruptionBudget
 metadata:
   name: test-release-drunk-test-app
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -51,14 +54,17 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: drunk-test-app
+  name: azure-app
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
     app.kubernetes.io/managed-by: Helm
   # Include optional annotations for service account (e.g., for IRSA, Workload Identity)
+  annotations:
+    azure.workload.identity/client-id: 11111111-2222-3333-4444-555555555555
+automountServiceAccountToken: false
 ---
 # Source: drunk-app/templates/imagePull-secret.yaml
 apiVersion: v1
@@ -113,7 +119,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: drunk-test-app-data-vol
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -137,7 +143,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: drunk-test-app-other-vol
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -164,7 +170,7 @@ kind: Service
 metadata:
   name: test-release-drunk-test-app
   labels: 
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -199,7 +205,7 @@ kind: Deployment
 metadata:
   name: test-release-drunk-test-app
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -232,20 +238,28 @@ spec:
       labels:
         app.kubernetes.io/name: drunk-test-app
         app.kubernetes.io/instance: test-release
+        azure.workload.identity/use: "true"
     spec:
-      # Security: disable automatic service account token mounting
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      # Security: API token mounting requires explicit opt-in
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45
       # Image pull secrets for private registries
       imagePullSecrets:
       - name: drunkcoding-acr-secret
       # Service account configuration from .Values.serviceAccount
-      serviceAccountName: drunk-test-app
+      serviceAccountName: azure-app
       # Pod security context from .Values.podSecurityContext
       securityContext:
         fsGroup: 10000
+        fsGroupChangePolicy: OnRootMismatch
         runAsGroup: 10000
+        runAsNonRoot: true
         runAsUser: 10000
+        seccompProfile:
+          type: RuntimeDefault
       # Init containers for setup tasks (optional)
       # Begin initContainers - setup tasks that run before main container
       initContainers:
@@ -256,6 +270,7 @@ spec:
             capabilities:
               drop:
               - ALL
+            privileged: false
             readOnlyRootFilesystem: true
             runAsNonRoot: true
           # Init container image from .Values.global.initContainer.image
@@ -326,6 +341,7 @@ spec:
             capabilities:
               drop:
               - ALL
+            privileged: false
             readOnlyRootFilesystem: true
             runAsNonRoot: true
           # Container image from .Values.global.image and .Values.global.tag
@@ -470,7 +486,7 @@ kind: HorizontalPodAutoscaler
 metadata:
   name: test-release-drunk-test-app
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -501,9 +517,9 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   # Job name includes random suffix to avoid conflicts on reruns
-  name: drunk-test-app-drunk-job-1-g345q
+  name: drunk-test-app-drunk-job-1-nml4u
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -515,18 +531,25 @@ spec:
   ttlSecondsAfterFinished: 604800
   template:
     spec:
-      # Security: disable automatic service account token mounting
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      # Security: API token mounting requires explicit opt-in
       automountServiceAccountToken: false
       # Image pull secrets for private registries
       imagePullSecrets:
       - name: drunkcoding-acr-secret
       # Service account configuration from .Values.serviceAccount
-      serviceAccountName: drunk-test-app
+      serviceAccountName: azure-app
       # Pod security context from .Values.podSecurityContext
       securityContext:
           fsGroup: 10000
+          fsGroupChangePolicy: OnRootMismatch
           runAsGroup: 10000
+          runAsNonRoot: true
           runAsUser: 10000
+          seccompProfile:
+            type: RuntimeDefault
       # Job restart policy
       restartPolicy: OnFailure
       containers:
@@ -537,6 +560,7 @@ spec:
             capabilities:
               drop:
               - ALL
+            privileged: false
             readOnlyRootFilesystem: true
             runAsNonRoot: true
         # Container image: job-specific or global image
@@ -621,9 +645,9 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   # Job name includes random suffix to avoid conflicts on reruns
-  name: drunk-test-app-drunk-job-2-n4b5l
+  name: drunk-test-app-drunk-job-2-sb9c2
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -635,18 +659,25 @@ spec:
   ttlSecondsAfterFinished: 604800
   template:
     spec:
-      # Security: disable automatic service account token mounting
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      # Security: API token mounting requires explicit opt-in
       automountServiceAccountToken: false
       # Image pull secrets for private registries
       imagePullSecrets:
       - name: drunkcoding-acr-secret
       # Service account configuration from .Values.serviceAccount
-      serviceAccountName: drunk-test-app
+      serviceAccountName: azure-app
       # Pod security context from .Values.podSecurityContext
       securityContext:
           fsGroup: 10000
+          fsGroupChangePolicy: OnRootMismatch
           runAsGroup: 10000
+          runAsNonRoot: true
           runAsUser: 10000
+          seccompProfile:
+            type: RuntimeDefault
       # Job restart policy
       restartPolicy: Always
       containers:
@@ -657,6 +688,7 @@ spec:
             capabilities:
               drop:
               - ALL
+            privileged: false
             readOnlyRootFilesystem: true
             runAsNonRoot: true
         # Container image: job-specific or global image
@@ -743,7 +775,7 @@ kind: CronJob
 metadata:
   name: drunk-test-app-drunk-cjob-1
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -760,18 +792,25 @@ spec:
     spec:
       template:
         spec:
-          # Security: disable automatic service account token mounting
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          # Security: API token mounting requires explicit opt-in
           automountServiceAccountToken: false
           # Image pull secrets for private registries
           imagePullSecrets:
           - name: drunkcoding-acr-secret
           # Service account configuration from .Values.serviceAccount
-          serviceAccountName: drunk-test-app
+          serviceAccountName: azure-app
           # Pod security context from .Values.podSecurityContext
           securityContext:
             fsGroup: 10000
+            fsGroupChangePolicy: OnRootMismatch
             runAsGroup: 10000
+            runAsNonRoot: true
             runAsUser: 10000
+            seccompProfile:
+              type: RuntimeDefault
           # Job restart policy
           restartPolicy: OnFailure
           containers:
@@ -782,6 +821,7 @@ spec:
               capabilities:
                 drop:
                 - ALL
+              privileged: false
               readOnlyRootFilesystem: true
               runAsNonRoot: true
             # Container image: job-specific or global image
@@ -867,7 +907,7 @@ kind: CronJob
 metadata:
   name: drunk-test-app-drunk-cjob-2
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -884,18 +924,25 @@ spec:
     spec:
       template:
         spec:
-          # Security: disable automatic service account token mounting
+          hostNetwork: false
+          hostPID: false
+          hostIPC: false
+          # Security: API token mounting requires explicit opt-in
           automountServiceAccountToken: false
           # Image pull secrets for private registries
           imagePullSecrets:
           - name: drunkcoding-acr-secret
           # Service account configuration from .Values.serviceAccount
-          serviceAccountName: drunk-test-app
+          serviceAccountName: azure-app
           # Pod security context from .Values.podSecurityContext
           securityContext:
             fsGroup: 10000
+            fsGroupChangePolicy: OnRootMismatch
             runAsGroup: 10000
+            runAsNonRoot: true
             runAsUser: 10000
+            seccompProfile:
+              type: RuntimeDefault
           # Job restart policy
           restartPolicy: Always
           containers:
@@ -906,6 +953,7 @@ spec:
               capabilities:
                 drop:
                 - ALL
+              privileged: false
               readOnlyRootFilesystem: true
               runAsNonRoot: true
             # Container image: job-specific or global image
@@ -992,7 +1040,7 @@ kind: Ingress
 metadata:
   name: test-release-drunk-test-app
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -1064,7 +1112,7 @@ kind: HTTPRoute
 metadata:
   name: test-release-drunk-test-app
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"
@@ -1098,7 +1146,7 @@ kind: SecretProviderClass
 metadata:
   name: my-secret-class-cls
   labels:
-    helm.sh/chart: drunk-app-2.0.3
+    helm.sh/chart: drunk-app-2.2.0
     app.kubernetes.io/name: drunk-test-app
     app.kubernetes.io/instance: test-release
     app.kubernetes.io/version: "latest"

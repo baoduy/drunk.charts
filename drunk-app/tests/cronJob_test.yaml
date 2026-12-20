@@ -209,3 +209,22 @@ tests:
       - equal:
           path: spec.jobTemplate.spec.template.spec.volumes[0].csi.volumeAttributes.secretProviderClass
           value: drunk-app-spc-cls
+
+  - it: reject non-boolean automountToken 'true'
+    values:
+    - values/service-account.yaml
+    set:
+      serviceAccount:
+        automountToken: 'true'
+    asserts:
+    - failedTemplate:
+        errorMessage: serviceAccount.automountToken must be a boolean (true or false)
+  - it: reject non-boolean automountToken 1
+    values:
+    - values/service-account.yaml
+    set:
+      serviceAccount:
+        automountToken: 1
+    asserts:
+    - failedTemplate:
+        errorMessage: serviceAccount.automountToken must be a boolean (true or false)

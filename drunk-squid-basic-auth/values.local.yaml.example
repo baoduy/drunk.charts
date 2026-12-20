@@ -12,7 +12,7 @@ proxy:
     #PROXY_ALLOWED_DSTDOMAINS: 'drunkcoding.net'
   secrets:
     PROXY_USERNAME: 'baoduy2412'
-    PROXY_PASSWORD: '2e262a10-b0cc-49a6-ae59-97d3b7b00f48'
+    PROXY_PASSWORD: 'CHANGE_ME'
   volumes:
     - name: data-vol
       size: '1Gi'
@@ -20,4 +20,3 @@ proxy:
       accessMode: 'ReadWriteOnce'
       mountPath: '/var/squid'
       readOnly: false
-
